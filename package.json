@@ -1,0 +1,21 @@
+{
+  "name": "project-sentinel-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Project Sentinel — Autonomous Operations & Self-Healing Infrastructure Dashboard (TRIVORA 2026)",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build",
+    "build": "npm run build:backend && npm run build:frontend",
+    "test:backend": "npm --prefix backend test",
+    "test:frontend": "npm --prefix frontend test",
+    "test": "npm run test:backend && npm run test:frontend",
+    "typecheck:backend": "npm --prefix backend run typecheck",
+    "typecheck:frontend": "npm --prefix frontend run typecheck",
+    "typecheck": "npm run typecheck:backend && npm run typecheck:frontend",
+    "seed": "npm --prefix backend run seed",
+    "train": "npm --prefix backend run train"
+  }
+}
