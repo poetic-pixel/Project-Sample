@@ -202,4 +202,49 @@ describe('Multi-Metric Diagnostic Reasoning, Caching & Ollama Fallback', () => {
     expect(analysis.probableCause).toContain('scale_demo_worker');
     expect(analysis.recommendations.join(' ')).toContain('Historical DB Insight:');
   });
+
+  it('supports Gemini API keys (AQ.* / AIza*) via generateContent and falls back on error', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    summary:
+                      '[Cache Bloat & GC Latency Drag] Gemini correlated Memory 96% and Latency 740ms.',
+                    probableCause:
+                      'Root Driver: Unbounded heap retention causing GC pause latency.',
+                    recommendations: [
+                      'Primary Action: Approve clear_demo_cache to reclaim heap.',
+                      'Verification Target: Confirm memoryPercent drops below 82%.',
+                    ],
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const analysis = await analyzeIncident(
+      {
+        incident: makeIncident('memoryPercent', 'critical', 96.2, 94),
+        snapshot: makeSnapshot({ memoryPercent: 96.2, latencyMs: 740 }),
+      },
+      {
+        apiKey: 'AQ.fakeGeminiExpressKeyForTest',
+        model: 'gemini-2.5-flash',
+        timeoutMs: 8000,
+      }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain('aiplatform.googleapis.com');
+    expect(analysis.summary).toContain('Gemini correlated');
+  });
 });

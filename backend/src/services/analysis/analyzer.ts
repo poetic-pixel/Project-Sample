@@ -533,54 +533,128 @@ export async function analyzeIncident(
   const timeoutMs = config.timeoutMs ?? 2500;
   const trends = computeTelemetryTrends(snapshot, ctx.recentSnapshots ?? []);
   const learnedBaseline = computeLearnedBaseline(ctx.recentSnapshots ?? []);
+  const promptText = buildMultiMetricPrompt(
+    ctx.incident,
+    snapshot,
+    trends,
+    learnedBaseline,
+    precedent
+  );
 
   let resolvedAnalysis: IncidentAnalysis | null = null;
 
   try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (apiKey) {
-      headers.Authorization = `Bearer ${apiKey}`;
-    }
+    const isGeminiProvider =
+      Boolean(apiKey) &&
+      (model.toLowerCase().startsWith('gemini') ||
+        apiKey!.startsWith('AIza') ||
+        apiKey!.startsWith('AQ.'));
 
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You are a deterministic JSON-only SRE diagnostics assistant. Output valid JSON only with keys summary, probableCause, recommendations.',
-          },
-          {
-            role: 'user',
-            content: buildMultiMetricPrompt(
-              ctx.incident,
-              snapshot,
-              trends,
-              learnedBaseline,
-              precedent
-            ),
-          },
-        ],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    if (isGeminiProvider && apiKey) {
+      const geminiModel = model.toLowerCase().startsWith('gemini')
+        ? model
+        : 'gemini-2.5-flash';
+      const cloudTimeout = Math.max(timeoutMs, 6000);
+      const geminiPayload = JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: promptText }] }],
+        generationConfig: {
+          temperature: 0.2,
+          responseMimeType: 'application/json',
+        },
+      });
 
-    if (response.ok) {
-      const payload = (await response.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
+      const endpoints: Array<{ url: string; headers: Record<string, string> }> =
+        apiKey.startsWith('AQ.')
+          ? [
+              {
+                url: `https://aiplatform.googleapis.com/v1/publishers/google/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+                headers: { 'Content-Type': 'application/json' },
+              },
+              {
+                url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': apiKey,
+                },
+              },
+            ]
+          : [
+              {
+                url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-goog-api-key': apiKey,
+                },
+              },
+            ];
+
+      for (const target of endpoints) {
+        try {
+          const response = await fetch(target.url, {
+            method: 'POST',
+            headers: target.headers,
+            body: geminiPayload,
+            signal: AbortSignal.timeout(cloudTimeout),
+          });
+
+          if (response.ok) {
+            const payload = (await response.json()) as {
+              candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+            };
+            const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+            if (rawText) {
+              const parsedJson = extractJsonObject(rawText);
+              const validated = analysisResponseSchema.safeParse(parsedJson);
+              if (validated.success) {
+                resolvedAnalysis = validated.data;
+                break;
+              }
+            }
+          }
+        } catch {
+          // Try next endpoint or fall back cleanly to multi-metric deterministic reasoning
+        }
+      }
+    } else {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
       };
-      const rawText = payload.choices?.[0]?.message?.content ?? '';
-      if (rawText) {
-        const parsedJson = extractJsonObject(rawText);
-        const validated = analysisResponseSchema.safeParse(parsedJson);
-        if (validated.success) {
-          resolvedAnalysis = validated.data;
+      if (apiKey) {
+        headers.Authorization = `Bearer ${apiKey}`;
+      }
+
+      const response = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You are a deterministic JSON-only SRE diagnostics assistant. Output valid JSON only with keys summary, probableCause, recommendations.',
+            },
+            {
+              role: 'user',
+              content: promptText,
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (response.ok) {
+        const payload = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const rawText = payload.choices?.[0]?.message?.content ?? '';
+        if (rawText) {
+          const parsedJson = extractJsonObject(rawText);
+          const validated = analysisResponseSchema.safeParse(parsedJson);
+          if (validated.success) {
+            resolvedAnalysis = validated.data;
+          }
         }
       }
     }
