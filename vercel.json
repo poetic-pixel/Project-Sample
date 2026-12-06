@@ -16,7 +16,8 @@
     "backend": {
       "root": "backend",
       "framework": "express",
-      "entrypoint": "src/index.ts"
+      "buildCommand": "npm run build:vercel",
+      "entrypoint": "index.js"
     }
   },
   "rewrites": [
