@@ -22,6 +22,7 @@ import type {
   MetricRange,
   MetricSnapshot,
   RecoveryActionId,
+  StorageMode,
   TriggerMetric,
 } from '../types';
 import { badRequestError, notFoundError } from '../utils/errors';
@@ -78,17 +79,21 @@ function selectCorrelatedSnapshot(
 export interface ControllerDeps {
   store: SentinelStore;
   isDatabaseConnected: () => boolean;
+  isStoreAvailable?: () => boolean;
+  getStorageMode?: () => StorageMode;
   analyzerConfig: AnalyzerConfig;
 }
 
 export function createSentinelController(deps: ControllerDeps) {
-  const { store, isDatabaseConnected, analyzerConfig } = deps;
+  const { store, isDatabaseConnected, getStorageMode, analyzerConfig } = deps;
 
   return {
     getHealth(_req: Request, res: Response): void {
+      const storageMode = getStorageMode?.();
       sendSuccess(res, {
         status: 'ok' as const,
         database: isDatabaseConnected() ? ('connected' as const) : ('disconnected' as const),
+        ...(storageMode ? { storageMode } : {}),
       });
     },
 

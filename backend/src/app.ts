@@ -2,17 +2,20 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { isDatabaseConnected } from './config/database';
-import { env, getAllowedOrigins } from './config/env';
+import { getAllowedOrigins, getDefaultAnalyzerConfig } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { requestLogger } from './middleware/requestLogger';
 import { createApiRouter } from './routes/apiRoutes';
 import type { AnalyzerConfig } from './services/analysis/analyzer';
+import { createAdaptiveSentinelStore } from './services/persistence/inMemorySentinelStore';
 import { mongoSentinelStore } from './services/persistence/mongoSentinelStore';
 import type { SentinelStore } from './services/persistence/sentinelStore';
+import type { StorageMode } from './types';
 
 export interface CreateAppOptions {
   store?: SentinelStore;
   isDatabaseConnected?: () => boolean;
+  useMemoryFallback?: boolean;
   analyzerConfig?: AnalyzerConfig;
   beforeRoutes?: (app: Express) => void;
 }
@@ -58,15 +61,23 @@ export function createApp(options: CreateAppOptions = {}): Express {
 
   options.beforeRoutes?.(app);
 
+  const checkDbConnected = options.isDatabaseConnected ?? isDatabaseConnected;
+  const useMemoryFallback =
+    options.useMemoryFallback ?? (!options.store && !options.isDatabaseConnected);
+  const store =
+    options.store ??
+    (useMemoryFallback ? createAdaptiveSentinelStore(checkDbConnected) : mongoSentinelStore);
+  const isStoreAvailable = useMemoryFallback ? () => true : checkDbConnected;
+  const getStorageMode = useMemoryFallback
+    ? (): StorageMode => (checkDbConnected() ? 'mongodb' : 'memory-fallback')
+    : undefined;
+
   const apiRouter = createApiRouter({
-    store: options.store ?? mongoSentinelStore,
-    isDatabaseConnected: options.isDatabaseConnected ?? isDatabaseConnected,
-    analyzerConfig: options.analyzerConfig ?? {
-      baseUrl: env.AI_BASE_URL,
-      model: env.AI_MODEL,
-      apiKey: env.AI_API_KEY,
-      timeoutMs: env.AI_TIMEOUT_MS,
-    },
+    store,
+    isDatabaseConnected: checkDbConnected,
+    isStoreAvailable,
+    getStorageMode,
+    analyzerConfig: options.analyzerConfig ?? getDefaultAnalyzerConfig(),
   });
 
   app.use('/api', apiRouter);

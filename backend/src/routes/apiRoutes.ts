@@ -51,7 +51,7 @@ const demoAnomalyBodySchema = z.object({
 export function createApiRouter(deps: ControllerDeps): Router {
   const router = Router();
   const controller = createSentinelController(deps);
-  const requireDb = createRequireDatabaseMiddleware(deps.isDatabaseConnected);
+  const requireDb = createRequireDatabaseMiddleware(deps.isStoreAvailable ?? deps.isDatabaseConnected);
 
   // Health endpoint always accessible so operators can inspect database connectivity
   router.get('/health', controller.getHealth);

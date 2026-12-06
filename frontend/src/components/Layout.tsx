@@ -39,6 +39,7 @@ export function Layout({ children, announcement }: LayoutProps) {
 
   const apiOnline = health !== null && !healthError;
   const dbConnected = health?.database === 'connected';
+  const memoryFallback = apiOnline && !dbConnected && health?.storageMode === 'memory-fallback';
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
@@ -119,11 +120,21 @@ export function Layout({ children, announcement }: LayoutProps) {
               </span>
               <span
                 className={`inline-flex items-center gap-1 font-medium ${
-                  dbConnected ? 'text-emerald-300' : 'text-amber-300'
+                  dbConnected
+                    ? 'text-emerald-300'
+                    : memoryFallback
+                      ? 'text-sky-300'
+                      : 'text-amber-300'
                 }`}
               >
                 <Database className="h-3.5 w-3.5" aria-hidden="true" />
-                {apiOnline ? (dbConnected ? 'DB CONNECTED' : 'DB DISCONNECTED') : 'DB UNKNOWN'}
+                {apiOnline
+                  ? dbConnected
+                    ? 'DB CONNECTED'
+                    : memoryFallback
+                      ? 'DEMO MEMORY'
+                      : 'DB DISCONNECTED'
+                  : 'DB UNKNOWN'}
               </span>
               <button
                 type="button"
@@ -167,20 +178,33 @@ export function Layout({ children, announcement }: LayoutProps) {
 
       {apiOnline && !dbConnected && (
         <div
-          role="alert"
-          className="border-b border-amber-500/40 bg-amber-950/70 px-4 py-2.5 text-sm text-amber-100"
+          role={memoryFallback ? 'status' : 'alert'}
+          className={
+            memoryFallback
+              ? 'border-b border-sky-500/30 bg-sky-950/50 px-4 py-2 text-sm text-sky-100'
+              : 'border-b border-amber-500/40 bg-amber-950/70 px-4 py-2.5 text-sm text-amber-100'
+          }
         >
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+              <ShieldAlert
+                className={`h-4 w-4 shrink-0 ${memoryFallback ? 'text-sky-300' : 'text-amber-300'}`}
+                aria-hidden="true"
+              />
               <span>
-                API is running, but MongoDB Atlas is disconnected. Operational endpoints will return controlled 503 errors until MONGODB_URI connects.
+                {memoryFallback
+                  ? 'Running with seeded in-memory demo storage (MongoDB disconnected). All dashboard features work live; changes reset on serverless cold starts.'
+                  : 'API is running, but MongoDB Atlas is disconnected. Operational endpoints will return controlled 503 errors until MONGODB_URI connects.'}
               </span>
             </div>
             <button
               type="button"
               onClick={() => void checkHealth()}
-              className="min-h-[32px] shrink-0 whitespace-nowrap rounded-md border border-amber-400/50 bg-amber-900/60 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-800"
+              className={
+                memoryFallback
+                  ? 'min-h-[32px] shrink-0 whitespace-nowrap rounded-md border border-sky-400/40 bg-sky-900/60 px-3 py-1 text-xs font-semibold text-white hover:bg-sky-800'
+                  : 'min-h-[32px] shrink-0 whitespace-nowrap rounded-md border border-amber-400/50 bg-amber-900/60 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-800'
+              }
             >
               Re-check DB
             </button>

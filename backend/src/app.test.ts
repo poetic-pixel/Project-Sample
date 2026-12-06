@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app';
 import { clearAnalysisCache } from './services/analysis/analyzer';
+import { InMemorySentinelStore } from './services/persistence/inMemorySentinelStore';
 import type {
   CreateIncidentInput,
   CreateRecoveryRecordInput,
@@ -371,5 +372,41 @@ describe('Project Sentinel API Integration Tests', () => {
     expect(dashAfterReopen.status).toBe(200);
     expect(dashAfterReopen.body.data.overallStatus).toBe('critical');
     expect(dashAfterReopen.body.data.currentMetrics.cpuPercent).toBe(95.8);
+  });
+
+  it('serves seeded telemetry, anomaly injection, and analysis in memory-fallback mode when MongoDB is disconnected', async () => {
+    const fallbackStore = new InMemorySentinelStore();
+    const app = createApp({
+      store: fallbackStore,
+      isDatabaseConnected: () => false,
+      useMemoryFallback: true,
+      analyzerConfig: { model: 'gemini-2.5-flash', timeoutMs: 300 },
+    });
+
+    const healthRes = await request(app).get('/api/health');
+    expect(healthRes.status).toBe(200);
+    expect(healthRes.body).toEqual({
+      success: true,
+      data: { status: 'ok', database: 'disconnected', storageMode: 'memory-fallback' },
+    });
+
+    const dashRes = await request(app).get('/api/dashboard');
+    expect(dashRes.status).toBe(200);
+    expect(dashRes.body.data.openIncidents).toBe(1);
+    expect(dashRes.body.data.recentIncidents.length).toBeGreaterThanOrEqual(3);
+
+    const metricsRes = await request(app).get('/api/metrics?range=24h');
+    expect(metricsRes.status).toBe(200);
+    expect(metricsRes.body.data.points).toHaveLength(288);
+
+    const anomalyRes = await request(app)
+      .post('/api/demo/anomaly')
+      .send({ metric: 'cpuPercent', level: 'critical' });
+    expect(anomalyRes.status).toBe(201);
+
+    const incidentId = anomalyRes.body.data.incident.id as string;
+    const analyzeRes = await request(app).post(`/api/incidents/${incidentId}/analyze`);
+    expect(analyzeRes.status).toBe(200);
+    expect(analyzeRes.body.data.analysis.summary).toContain('CRITICAL');
   });
 });

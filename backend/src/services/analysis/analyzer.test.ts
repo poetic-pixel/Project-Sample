@@ -247,4 +247,64 @@ describe('Multi-Metric Diagnostic Reasoning, Caching & Ollama Fallback', () => {
     expect(String(fetchMock.mock.calls[0][0])).toContain('aiplatform.googleapis.com');
     expect(analysis.summary).toContain('Gemini correlated');
   });
+
+  it('routes Vercel AI Gateway requests with google/gemini-2.5-flash and skips fetch when unconfigured', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                summary: '[Compute Spin] AI Gateway Gemini response for CPU spike.',
+                probableCause: 'Root Driver: Tight serialization loop under low RPM.',
+                recommendations: [
+                  'Primary Action: Approve restart_demo_service to clear loop.',
+                  'Verification Target: Confirm cpuPercent drops below 80%.',
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const gatewayResult = await analyzeIncident(
+      {
+        incident: makeIncident('cpuPercent', 'critical', 95.1, 92),
+        snapshot: makeSnapshot({ cpuPercent: 95.1, requestsPerMinute: 260 }),
+      },
+      {
+        baseUrl: 'https://ai-gateway.vercel.sh/v1',
+        apiKey: 'vck_test_gateway_token',
+        model: 'gemini-2.5-flash',
+        timeoutMs: 6000,
+      }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      'https://ai-gateway.vercel.sh/v1/chat/completions'
+    );
+    const reqInit = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(JSON.parse(String(reqInit.body))).toMatchObject({ model: 'google/gemini-2.5-flash' });
+    expect(gatewayResult.summary).toContain('AI Gateway Gemini');
+
+    // Without apiKey or baseUrl, analyzer uses deterministic engine with zero network calls
+    clearAnalysisCache();
+    fetchMock.mockClear();
+    const offlineResult = await analyzeIncident(
+      {
+        incident: makeIncident('cpuPercent', 'critical', 95.1, 92),
+        snapshot: makeSnapshot({ cpuPercent: 95.1, requestsPerMinute: 260 }),
+      },
+      {
+        model: 'gemini-2.5-flash',
+        timeoutMs: 6000,
+      }
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(offlineResult.summary).toContain('Internal Compute Spin');
+  });
 });

@@ -527,10 +527,10 @@ export async function analyzeIncident(
     }
   }
 
-  const baseUrl = (config.baseUrl?.trim() || 'http://localhost:11434/v1').replace(/\/+$/, '');
-  const model = config.model?.trim() || 'llama3.2:3b';
+  const baseUrl = config.baseUrl?.trim().replace(/\/+$/, '') || '';
+  const model = config.model?.trim() || 'gemini-2.5-flash';
   const apiKey = config.apiKey?.trim();
-  const timeoutMs = config.timeoutMs ?? 2500;
+  const timeoutMs = config.timeoutMs ?? 6000;
   const trends = computeTelemetryTrends(snapshot, ctx.recentSnapshots ?? []);
   const learnedBaseline = computeLearnedBaseline(ctx.recentSnapshots ?? []);
   const promptText = buildMultiMetricPrompt(
@@ -544,7 +544,10 @@ export async function analyzeIncident(
   let resolvedAnalysis: IncidentAnalysis | null = null;
 
   try {
+    const isAiGateway = baseUrl.includes('ai-gateway.vercel.sh');
     const isGeminiProvider =
+      !isAiGateway &&
+      (!baseUrl || baseUrl.includes('googleapis.com')) &&
       Boolean(apiKey) &&
       (model.toLowerCase().startsWith('gemini') ||
         apiKey!.startsWith('AIza') ||
@@ -615,7 +618,9 @@ export async function analyzeIncident(
           // Try next endpoint or fall back cleanly to multi-metric deterministic reasoning
         }
       }
-    } else {
+    } else if (baseUrl) {
+      const requestModel =
+        isAiGateway && !model.includes('/') ? `google/${model}` : model;
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
@@ -627,7 +632,7 @@ export async function analyzeIncident(
         method: 'POST',
         headers,
         body: JSON.stringify({
-          model,
+          model: requestModel,
           temperature: 0.2,
           messages: [
             {

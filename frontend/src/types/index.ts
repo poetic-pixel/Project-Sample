@@ -44,9 +44,12 @@ export type CustomMetricsInput = Partial<
   >
 >;
 
+export type StorageMode = 'mongodb' | 'memory-fallback';
+
 export interface HealthData {
   status: 'ok';
   database: 'connected' | 'disconnected';
+  storageMode?: StorageMode;
 }
 
 export interface DashboardData {
