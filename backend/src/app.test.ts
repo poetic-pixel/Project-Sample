@@ -184,6 +184,29 @@ describe('Project Sentinel API Integration Tests', () => {
     expect(discDash.body.error.code).toBe('DATABASE_UNAVAILABLE');
   });
 
+  it('allows same-origin requests via Host/X-Forwarded-Host and blocks untrusted origins', async () => {
+    const app = createApp({
+      store: createInMemoryStore(),
+      isDatabaseConnected: () => true,
+      analyzerConfig: { baseUrl: 'http://localhost:11434/v1', model: 'llama3.2:3b', timeoutMs: 300 },
+    });
+
+    const sameOriginRes = await request(app)
+      .get('/api/health')
+      .set('Origin', 'https://project-sample-git-main-prompt-pirates13.vercel.app')
+      .set('X-Forwarded-Host', 'project-sample-git-main-prompt-pirates13.vercel.app');
+    expect(sameOriginRes.status).toBe(200);
+    expect(sameOriginRes.headers['access-control-allow-origin']).toBe(
+      'https://project-sample-git-main-prompt-pirates13.vercel.app'
+    );
+
+    const blockedRes = await request(app)
+      .get('/api/health')
+      .set('Origin', 'https://evil.example.com')
+      .set('Host', 'project-sample-git-main-prompt-pirates13.vercel.app');
+    expect(blockedRes.status).toBe(500);
+  });
+
   it('returns 404 envelope for unknown routes and non-existent incidents', async () => {
     const app = createApp({
       store: createInMemoryStore(),

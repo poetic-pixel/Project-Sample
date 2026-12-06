@@ -31,10 +31,19 @@ export function getAllowedOrigins(): string[] {
     .map((origin) => origin.trim())
     .filter(Boolean);
 
+  const vercelOrigins = [
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]
+    .map((host) => host?.trim())
+    .filter((host): host is string => Boolean(host))
+    .map((host) => (host.startsWith('http://') || host.startsWith('https://') ? host : `https://${host}`));
+
   if (env.NODE_ENV !== 'production') {
     const devDefaults = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173'];
-    return Array.from(new Set([...configured, ...devDefaults]));
+    return Array.from(new Set([...configured, ...vercelOrigins, ...devDefaults]));
   }
 
-  return configured;
+  return Array.from(new Set([...configured, ...vercelOrigins]));
 }
