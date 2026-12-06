@@ -6,7 +6,6 @@ frontend/node_modules/
 # Build outputs
 dist/
 backend/dist/
-backend/index.js
 frontend/dist/
 build/
 *.tsbuildinfo

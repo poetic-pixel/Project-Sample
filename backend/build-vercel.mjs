@@ -5,7 +5,7 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'cjs',
-  outfile: 'index.js',
+  outfile: 'dist/vercel.cjs',
   footer: {
     js: 'if (module.exports && module.exports.default) { const app = module.exports.default; app.default = app; module.exports = app; }',
   },
